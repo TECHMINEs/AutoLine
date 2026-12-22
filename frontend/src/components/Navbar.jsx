@@ -102,6 +102,7 @@ export default function Navbar() {
       {menuOpen && (
         <div className="navbar-mobile-panel">
           <NavItems onNavigate={() => setMenuOpen(false)} />
+          <button type="button" onClick={logout} className="nav-pill">Sign out</button>
         </div>
       )}
     </header>

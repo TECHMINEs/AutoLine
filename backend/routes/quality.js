@@ -1,81 +1,59 @@
-const { sendServerError } = require('../utils/http');
-    const express = require("express")
-    const {getConnection} = require('../db');
-    const Qualityrouter = express.Router()
+const express = require('express');
+const { withDb, wholeNumbers } = require('../utils/http');
 
-    Qualityrouter.post('/qualitytest', async (req,res)=> {
-        try {
-            const connection = await getConnection();
-            const { test_date, line_id, model_id, production_id, cars_tested, cars_passed, cars_failed,inspector_id, shift, notes} = req.body;
-            await connection.execute(`INSERT INTO QUALITY_TESTING (test_id, test_date, line_id, model_id, production_id, cars_tested, cars_passed, cars_failed,  inspector_id, shift, notes) VALUES (quality_testing_seq.NEXTVAL, TO_DATE(:test_date,'YYYY-MM-DD'), :line_id, :model_id, :production_id, :cars_tested, :cars_passed, :cars_failed, :inspector_id, :shift, :notes)`,
-            {
-                test_date, line_id, model_id, production_id, cars_tested, cars_passed, cars_failed, inspector_id, shift, notes
-            },
-            {autoCommit:true});
+const qualityRouter = express.Router();
 
-            res.status(201).json({message:"Row inserted into quality_testing"});
-            await connection.close();
-        }
-        catch(err) {
-            sendServerError(res, 'Error while inserting into quality_testing', err); 
-            
-        }
-
-    })
-    Qualityrouter.get('/qualitytest', async (req, res)=> {
-        try {
-            const connection = await getConnection();
-            const result =  await connection.execute('Select * from QUALITY_TESTING')
-            res.json(result.rows);
-            await connection.close();
-        }
-        catch(err) {
-            sendServerError(res, 'Error getting quality testing data', err);
-            
-        }
-    })
-
-Qualityrouter.get('/qualitytest/summary', async (req, res) => {
-  let connection;
-  try {
-    connection = await getConnection();
-
-    // Defect rate by production line
-    const byLine = await connection.execute(`
-      SELECT l.line_name, 
-             ROUND(AVG(q.defect_percentage), 2) AS avg_defect,
-             COUNT(*) AS test_count,
-             SUM(q.cars_failed) AS total_failed
-      FROM QUALITY_TESTING q
-      JOIN PRODUCTION_LINES l ON q.line_id = l.line_id
-      GROUP BY l.line_name
-      ORDER BY avg_defect DESC
-    `);
-
-    // Defect rate by car model
-    const byModel = await connection.execute(`
-      SELECT m.model_name,
-             ROUND(AVG(q.defect_percentage), 2) AS avg_defect,
-             COUNT(*) AS test_count,
-             SUM(q.cars_failed) AS total_failed
-      FROM QUALITY_TESTING q
-      JOIN CAR_MODELS m ON q.model_id = m.model_id
-      GROUP BY m.model_name
-      ORDER BY avg_defect DESC
-    `);
-
-    res.json({
-      by_line:  byLine.rows,
-      by_model: byModel.rows,
-    });
-
-  } catch (err) {
-    sendServerError(res, 'quality route', err);
-  } finally {
-    if (connection) await connection.close();
+qualityRouter.post('/qualitytest', withDb('quality test insert', async (connection, req, res) => {
+  const { test_date, line_id, model_id, production_id, inspector_id, shift, notes } = req.body ?? {};
+  const tested = Number(req.body?.cars_tested);
+  const passed = Number(req.body?.cars_passed);
+  const valid = test_date
+    && wholeNumbers(req.body, ['line_id', 'model_id', 'cars_tested'], 1)
+    && wholeNumbers(req.body, ['cars_passed'])
+    && passed <= tested;
+  if (!valid) {
+    return res.status(400).json({ error: 'A date, line, model and cars tested are required, and cars passed cannot exceed cars tested.' });
   }
-});
 
+  const failed = tested - passed;
+  await connection.execute(
+    `INSERT INTO QUALITY_TESTING
+       (test_id, test_date, line_id, model_id, production_id, cars_tested, cars_passed, cars_failed, defect_percentage, inspector_id, shift, notes)
+     SELECT NVL(MAX(test_id), 0) + 1, TO_DATE(:test_date, 'YYYY-MM-DD'), :line_id, :model_id, :production_id,
+            :cars_tested, :cars_passed, :cars_failed, :defect_percentage, :inspector_id, :shift, :notes
+     FROM QUALITY_TESTING`,
+    {
+      test_date, line_id, model_id, production_id: production_id || null,
+      cars_tested: tested, cars_passed: passed, cars_failed: failed,
+      defect_percentage: Number(((failed / tested) * 100).toFixed(2)),
+      inspector_id: inspector_id || null, shift: shift || null, notes: notes || '',
+    }
+  );
+  res.status(201).json({ message: 'Quality test recorded' });
+}));
 
+qualityRouter.get('/qualitytest', withDb('quality test list', async (connection, req, res) => {
+  const result = await connection.execute(`
+    SELECT q.test_id, q.test_date, l.line_name, m.model_name, q.production_id, q.cars_tested, q.cars_passed,
+           q.cars_failed, q.defect_percentage, q.inspector_id, q.shift, q.notes
+    FROM QUALITY_TESTING q
+    LEFT JOIN PRODUCTION_LINES l ON q.line_id = l.line_id
+    LEFT JOIN CAR_MODELS m ON q.model_id = m.model_id
+    ORDER BY q.test_date DESC, q.test_id DESC`);
+  res.json(result.rows);
+}));
 
-    module.exports=Qualityrouter
+qualityRouter.get('/qualitytest/summary', withDb('quality summary', async (connection, req, res) => {
+  const summary = (name, table, key) => connection.execute(`
+    SELECT t.${name}, ROUND(AVG(q.defect_percentage), 2) AS avg_defect, COUNT(*) AS test_count, SUM(q.cars_failed) AS total_failed
+    FROM QUALITY_TESTING q
+    JOIN ${table} t ON q.${key} = t.${key}
+    GROUP BY t.${name}
+    ORDER BY avg_defect DESC`);
+
+  const byLine = await summary('line_name', 'PRODUCTION_LINES', 'line_id');
+  const byModel = await summary('model_name', 'CAR_MODELS', 'model_id');
+  res.json({ by_line: byLine.rows, by_model: byModel.rows });
+}));
+
+module.exports = qualityRouter;

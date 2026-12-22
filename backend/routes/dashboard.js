@@ -83,7 +83,7 @@ dashboardRouter.get('/production-trend', async (req, res) => {
             SELECT 
                 today_count AS today, 
                 yesterday_count AS yesterday,
-                ROUND(NVL((today_count - yesterday_count) / NULLIF(yesterday_count, 0) * 100, 0), 1) AS trend_pct
+                ROUND(NVL((today_count - yesterday_count) * 100.0 / NULLIF(yesterday_count, 0), 0), 1) AS trend_pct
             FROM (
                 SELECT 
                     NVL(SUM(CASE WHEN TRUNC(production_date) = TRUNC(SYSDATE) THEN quantity_produced END), 0) AS today_count,

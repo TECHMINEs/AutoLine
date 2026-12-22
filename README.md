@@ -69,10 +69,10 @@ cd AutoLine
 cd backend
 npm install
 cp .env.example .env
-node server.js
+npm start
 ```
 
-On first start the API runs idempotent migrations: it adds any missing schema columns and re-hashes any plaintext seed passwords with bcrypt.
+On first start the API creates `database.sqlite` from `database_schema.sql`, fills it with sample data, adds any missing columns and hashes the seed passwords with bcrypt. Later starts keep your data.
 
 **2. Frontend (app on http://localhost:3000)**
 
@@ -98,10 +98,24 @@ The Vite dev server proxies `/api/*` to the backend, so no CORS setup is needed.
 
 ```bash
 cd backend
-node init_db.js
+npm run db:reset
 ```
 
-**Production build:** `cd frontend && npm run build` outputs static files to `frontend/dist/`.
+**One server for everything:** build the app for the root address and the API serves it too, on http://localhost:8080.
+
+```bash
+cd frontend && BASE_URL=/ npm run build
+cd ../backend && npm start
+```
+
+`docker build -t autoline . && docker run -p 8080:8080 autoline` does the same in a container.
+
+**Two modes:**
+
+| | Address | Data |
+|---|---|---|
+| `npm run dev`, or a build with `BASE_URL=/` | `/` | The real API. If it is down, pages say so |
+| `npm run build` (GitHub Pages demo) | `/AutoLine/` | Sample data in the browser, answered by `demoAdapter.js` in the same shape as the API |
 
 ## Key Features
 

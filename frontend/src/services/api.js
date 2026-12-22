@@ -1,8 +1,8 @@
 import axios from 'axios';
 import { demoAdapter } from './demoAdapter';
 
-// When running on GitHub Pages (or static export), always route to the client-side demo adapter.
-const isStaticDemo = typeof window !== 'undefined' && (
+// GitHub Pages has no server, so the demo adapter answers there.
+export const isStaticDemo = typeof window !== 'undefined' && (
   window.location.hostname.includes('github.io') ||
   window.location.pathname.startsWith('/AutoLine') ||
   import.meta.env.VITE_DEMO_MODE === 'true'
@@ -14,20 +14,9 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Helper to fallback to demo adapter on network failure or in demo mode
-async function callOrDemo(axiosCall, demoCall) {
-  if (isStaticDemo) {
-    return demoCall();
-  }
-  try {
-    return await axiosCall();
-  } catch (err) {
-    if (!err.response || err.code === 'ERR_NETWORK' || err.response.status === 404) {
-      return demoCall();
-    }
-    throw err;
-  }
-}
+// The demo answers from sample data. Everywhere else errors reach the page, so sample
+// figures are never mistaken for real ones when the API is down.
+const callOrDemo = (axiosCall, demoCall) => (isStaticDemo ? demoCall() : axiosCall());
 
 // ─── DASHBOARD ───────────────────────────────────────────────────────────────
 export const getTotalProduction = () =>

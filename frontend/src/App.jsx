@@ -15,6 +15,7 @@ import Settings from './pages/Settings';
 import Employees from './pages/Employees';
 import Models from './pages/Models';
 import Lines from './pages/Lines';
+import { isStaticDemo } from './services/api';
 import BrandBar from './components/brand/BrandBar';
 import BrandFooter from './components/brand/BrandFooter';
 
@@ -40,7 +41,7 @@ export default function App() {
   if (!user) {
     return (
       <div className="min-h-screen bg-black flex flex-col">
-        <BrandBar project="AutoLine — Manufacturing Systems" />
+        <BrandBar project="AutoLine — Manufacturing Systems" demo={isStaticDemo} />
         <div className="flex-1">
           <Login />
         </div>
@@ -51,7 +52,7 @@ export default function App() {
 
   return (
     <div className="app-shell bg-black flex flex-col">
-      <BrandBar project="AutoLine — Manufacturing Systems" />
+      <BrandBar project="AutoLine — Manufacturing Systems" demo={isStaticDemo} />
       <Navbar />
       <main className="app-main">
         <div className="app-content">

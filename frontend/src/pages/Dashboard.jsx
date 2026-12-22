@@ -73,31 +73,18 @@ export default function Dashboard() {
   const trendDir = stats?.trend?.direction;
 
   return (
-    <div className="space-y-6 mt-10 align-middle" >
-      <div className="hero-shell ">
+    <div className="space-y-6 mt-2" >
+      <div className="hero-shell flex items-center justify-center">
         <div className="hero-grid" />
         <div className="hero-beams">
           {Array.from({ length: 12 }).map((_, idx) => <span key={idx} />)}
         </div>
-        <div className='flex justify-center items-center my-auto align-middle my-auto'>
-          <div style={{ width: '100%', height: '100vh', position: 'absolute', top: 0 }}>
-                      <Beams
-                        beamWidth={3}
-                        beamHeight={30}
-                        beamNumber={20}
-                        lightColor="#ffffff"
-                        speed={2}
-                        noiseIntensity={1.75}
-                        scale={0.2}
-                        rotation={30}
-                      />
-                    </div>
-        <div className='text-7xl z-20 font-bold self-center my-auto align-middle bg-gradient-to-br from-neutral-700 via-white my-auto via-neutral-200 via-white via-neutral-300 via-white via-neutral-200 via-white via-neutral-300 via-white bg-clip-text text-transparent'>
-        AutoLine Systems
-      </div>
+        <div className="absolute inset-0">
+          <Beams beamWidth={3} beamHeight={30} beamNumber={20} lightColor="#ffffff" speed={2} noiseIntensity={1.75} scale={0.2} rotation={30} />
         </div>
-
-        
+        <p className="relative z-10 text-center text-4xl sm:text-6xl lg:text-7xl leading-tight font-bold bg-gradient-to-br from-neutral-300 via-white to-neutral-400 bg-clip-text text-transparent">
+          AutoLine Systems
+        </p>
       </div>
 
       <PageHeader title="Dashboard" subtitle="Real-time factory production overview" />

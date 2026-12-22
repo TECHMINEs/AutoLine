@@ -13,7 +13,7 @@ async function getConnection() {
     return {
         /** Starts a real SQLite transaction; pair with commit() / rollback(). */
         begin: async () => {
-            await db.exec('BEGIN');
+            await db.exec('BEGIN IMMEDIATE');
             inTransaction = true;
         },
         execute: async (query, binds = {}) => {
@@ -29,6 +29,8 @@ async function getConnection() {
                 }
             }
 
+            // Oracle needs a table to select constants from; SQLite has no DUAL
+            sqliteQuery = sqliteQuery.replace(/\s+FROM\s+DUAL\b/gi, '');
             sqliteQuery = sqliteQuery.replace(/NVL\(/gi, 'IFNULL(');
             sqliteQuery = sqliteQuery.replace(/TRUNC\(SYSDATE\)\s*-\s*(\d+)/gi, "DATE('now', '-$1 days')");
             sqliteQuery = sqliteQuery.replace(/TRUNC\(SYSDATE\)/gi, "DATE('now')");
@@ -36,7 +38,6 @@ async function getConnection() {
             sqliteQuery = sqliteQuery.replace(/SYSTIMESTAMP/gi, "CURRENT_TIMESTAMP");
             sqliteQuery = sqliteQuery.replace(/SYSDATE/gi, "CURRENT_TIMESTAMP");
             sqliteQuery = sqliteQuery.replace(/seq_usage\.NEXTVAL/gi, '(SELECT COALESCE(MAX(usage_id), 0) + 1 FROM PARTS_USAGE)');
-            sqliteQuery = sqliteQuery.replace(/seq_production\.NEXTVAL/gi, '(SELECT COALESCE(MAX(production_id), 0) + 1 FROM DAILY_PRODUCTION)');
             sqliteQuery = sqliteQuery.replace(/TO_DATE\(\s*(\$[a-zA-Z0-9_]+)\s*,\s*'[^']+'\s*\)/gi, '$1');
 
             const isSelect = sqliteQuery.trim().toUpperCase().startsWith('SELECT');

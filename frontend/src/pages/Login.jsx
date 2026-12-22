@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/auth';
+import { isStaticDemo } from '../services/api';
 
 export default function Login() {
   const { login } = useAuth();
@@ -83,26 +84,26 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-[rgba(243,244,244,0.08)]">
-            <button
-              type="button"
-              onClick={() => {
-                setUsername('admin');
-                setPassword('admin');
-                login('admin', 'admin').then((r) => {
-                  if (r.success) navigate('/home');
-                });
-              }}
-              className="w-full py-2.5 px-3 text-xs font-mono uppercase tracking-wider bg-[rgba(255,38,38,0.12)] text-[#FF2626] border border-[rgba(255,38,38,0.3)] hover:bg-[rgba(255,38,38,0.22)] transition-colors rounded font-semibold"
-            >
-              ✦ Quick Demo Access (Admin)
-            </button>
-            <p className="text-[11px] text-center text-[rgba(243,244,244,0.45)] mt-2 font-mono">
-              Client-side demo with bundled manufacturing data
-            </p>
-          </div>
-
-          
+          {isStaticDemo && (
+            <div className="mt-6 pt-5 border-t border-[rgba(243,244,244,0.08)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setUsername('admin');
+                  setPassword('admin');
+                  login('admin', 'admin').then((r) => {
+                    if (r.success) navigate('/home');
+                  });
+                }}
+                className="w-full py-2.5 px-3 text-xs font-mono uppercase tracking-wider bg-[rgba(255,38,38,0.12)] text-[#FF2626] border border-[rgba(255,38,38,0.3)] hover:bg-[rgba(255,38,38,0.22)] transition-colors rounded font-semibold"
+              >
+                ✦ Quick Demo Access (Admin)
+              </button>
+              <p className="text-[11px] text-center text-[rgba(243,244,244,0.45)] mt-2 font-mono">
+                Client-side demo with bundled manufacturing data
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

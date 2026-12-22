@@ -1,60 +1,33 @@
-const { sendServerError } = require('../utils/http');
-const express = require("express")
+const { sendServerError, withDb, wholeNumbers } = require('../utils/http');
+const express = require('express');
+const PDFDocument = require('pdfkit');
 const partsusageRouter = express.Router();
 const {getConnection} = require('../db');
 
-partsusageRouter.get('/partsusage', async(req, res)=> {
+partsusageRouter.get('/partsusage', withDb('parts usage list', async (connection, req, res) => {
+  const result = await connection.execute(`
+    SELECT pu.usage_id, pu.usage_date, p.part_name, pu.quantity_used, pu.total_cost, l.line_name
+    FROM PARTS_USAGE pu
+    JOIN PARTS p ON pu.part_id = p.part_id
+    JOIN PRODUCTION_LINES l ON pu.line_id = l.line_id
+    ORDER BY pu.usage_date DESC, pu.usage_id DESC`);
+  res.json(result.rows);
+}));
 
-    try {
-        const connection = await getConnection();
-        const parts_usage_data = await connection.execute('SELECT pu.usage_id, pu.usage_date, p.part_name, pu.quantity_used, pu.total_cost, l.line_name FROM PARTS_USAGE pu JOIN PARTS p ON pu.part_id = p.part_id JOIN PRODUCTION_LINES l ON pu.line_id = l.line_id');
-        res.json(parts_usage_data.rows);
-        await connection.close();
-
-    }
-    catch(err) {
-        sendServerError(res, 'Error while getting parts usage data', err); 
-        
-    }
-})
-
-partsusageRouter.post('/partsusage', async(req, res)=> {
-
-    try {
-        const {usage_date,
-            part_id,
-            quantity_used,
-            unit_price,
-            line_id,
-            production_id} = req.body;
-
-        const total_cost=quantity_used*unit_price;
-
-        const connection = await getConnection();
-            await connection.execute(`INSERT INTO PARTS_USAGE 
-            (usage_id, usage_date, part_id, quantity_used, unit_price, total_cost, line_id, production_id) 
-            VALUES 
-            (seq_usage.NEXTVAL, TO_DATE(:usage_date,'YYYY-MM-DD'), :part_id, :quantity_used, :unit_price, :total_cost, :line_id, :production_id)`, {
-                usage_date,
-                part_id,
-                quantity_used,
-                unit_price,
-                total_cost,
-                line_id,
-                production_id
-            },
-        {autoCommit:true});
-
-        await connection.close();
-        res.json({message:"Parts usage row inserted"});
-        await connection.close();
-
-    }
-    catch(err) {
-        sendServerError(res, 'Error while inserting parts usage data', err); 
-        
-    }
-})
+partsusageRouter.post('/partsusage', withDb('parts usage insert', async (connection, req, res) => {
+  const { usage_date, part_id, quantity_used, unit_price, line_id, production_id } = req.body ?? {};
+  if (!usage_date || !wholeNumbers(req.body, ['part_id', 'line_id', 'quantity_used'], 1) || !(Number(unit_price) >= 0)) {
+    return res.status(400).json({ error: 'A date, part, line, unit price and whole quantity above zero are required.' });
+  }
+  await connection.execute(
+    `INSERT INTO PARTS_USAGE
+       (usage_id, usage_date, part_id, quantity_used, unit_price, total_cost, line_id, production_id)
+     VALUES
+       (seq_usage.NEXTVAL, TO_DATE(:usage_date, 'YYYY-MM-DD'), :part_id, :quantity_used, :unit_price, :total_cost, :line_id, :production_id)`,
+    { usage_date, part_id, quantity_used, unit_price, total_cost: quantity_used * unit_price, line_id, production_id: production_id || null }
+  );
+  res.status(201).json({ message: 'Parts usage logged' });
+}));
 
 partsusageRouter.get('/parts/summary', async (req, res) => {
     let connection;
@@ -206,38 +179,49 @@ partsusageRouter.post('/parts/order', async (req, res) => {
     }
 });
 
-const PDFDocument = require("pdfkit");
-
 partsusageRouter.post('/parts/order/pdf', (req, res) => {
-    const { items } = req.body;
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (items.length === 0) return res.status(400).json({ error: 'No items in order' });
 
-    const doc = new PDFDocument();
+  // The built-in PDF fonts have no rupee sign, so amounts are written as Rs.
+  const money = (v) => `Rs. ${Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const doc = new PDFDocument({ size: 'A4', margin: 50 });
+  res.setHeader('Content-Type', 'application/pdf');
+  doc.pipe(res);
 
-    res.setHeader('Content-Type', 'application/pdf');
-    doc.pipe(res);
+  const columns = [
+    { title: 'Part', x: 50, width: 230 },
+    { title: 'Qty', x: 280, width: 50, align: 'right' },
+    { title: 'Unit price', x: 335, width: 100, align: 'right' },
+    { title: 'Amount', x: 440, width: 105, align: 'right' },
+  ];
+  const row = (cells, bold) => {
+    if (doc.y > 760) doc.addPage();
+    const y = doc.y;
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10);
+    columns.forEach((c, i) => doc.text(String(cells[i] ?? ''), c.x, y, { width: c.width, align: c.align, lineBreak: false }));
+    doc.y = y + 20;
+  };
+  const rule = () => {
+    doc.moveTo(50, doc.y - 4).lineTo(545, doc.y - 4).strokeColor('#999').lineWidth(0.5).stroke();
+    doc.y += 4;
+  };
 
-    doc.fontSize(20).text("Parts Order Bill", { align: "center" });
+  doc.font('Helvetica-Bold').fontSize(20).text('AutoLine parts order');
+  doc.font('Helvetica').fontSize(10).fillColor('#555').text(new Date().toLocaleDateString('en-IN', { dateStyle: 'long' }));
+  doc.fillColor('#000').moveDown(1.5);
 
-    let total = 0;
-
-    items.forEach(item => {
-        const cost = item.quantity * item.unit_price;
-        total += cost;
-
-        doc.text(
-            `Part ID: ${item.part_id} | Qty: ${item.quantity} | ₹${cost}`
-        );
-    });
-
-    doc.text("-----------------------------");
-    doc.text(`Total Cost: ₹${total}`);
-
-    doc.end();
+  row(columns.map((c) => c.title), true);
+  rule();
+  let total = 0;
+  for (const item of items) {
+    const amount = Number(item.quantity) * Number(item.unit_price);
+    total += amount;
+    row([item.part_name || `Part ${item.part_id}`, item.quantity, money(item.unit_price), money(amount)]);
+  }
+  rule();
+  row(['Total', '', '', money(total)], true);
+  doc.end();
 });
+
 module.exports = partsusageRouter;
-
-
-
-
-
-

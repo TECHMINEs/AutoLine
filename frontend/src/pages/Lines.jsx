@@ -114,7 +114,7 @@ export default function Lines() {
   const inp = 'px-2 py-1 text-xs w-full';
 
   return (
-    <div className="space-y-4 mt-10">
+    <div className="space-y-4 mt-2">
       {toast && (
         <div className={`toast-shell fixed top-4 right-4 z-50 px-4 py-3 rounded-lg text-sm text-white flex items-center gap-3 ${toast.type === 'error' ? 'bg-[rgba(255,38,38,0.86)]' : 'bg-[rgba(255,38,38,0.86)]'}`}>
           {toast.msg}

@@ -104,7 +104,7 @@ export default function BulkStockUpdate() {
   };
 
   return (
-    <div className="space-y-5 mt-10">
+    <div className="space-y-5 mt-2">
       {toast && (
         <div className={`toast-shell fixed top-4 right-4 z-50 px-4 py-3 rounded-lg text-sm text-white flex items-center gap-3 ${toast.type === 'error' ? 'bg-[rgba(255,38,38,0.86)]' : 'bg-[rgba(255,38,38,0.86)]'}`}>
           {toast.msg}
@@ -190,7 +190,7 @@ export default function BulkStockUpdate() {
                         <p className="text-xs text-neutral-400">{p[2]}</p>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 bg-panel-2 text-black font-bold rounded text-xs">{p[3]}</span>
+                        <span className="px-2 py-0.5 bg-panel-2 text-white font-medium rounded text-xs">{p[3]}</span>
                       </td>
                       <td className="px-4 py-3 text-center font-semibold text-neutral-200">
                         {Number(p[5]).toLocaleString('en-IN')}

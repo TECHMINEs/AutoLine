@@ -14,7 +14,7 @@ const DEFECT_THRESHOLD = 5; // % above which is considered high
 
 const barColor = (val) => {
   if (val >= 10) return '#ef4444';
-  if (val >= 5)  return '#f59e0b';
+  if (val >= 5)  return '#FFFFFF';
   return '#39FF14';
 };
 
@@ -71,7 +71,7 @@ export default function Analytics() {
   if (error)   return <ErrorAlert message={error} onRetry={fetchData} />;
 
   return (
-    <div className="space-y-6 mt-10">
+    <div className="space-y-6 mt-2">
       <PageHeader
         title="Quality Analytics"
         subtitle="Defect rates broken down by production line and car model"

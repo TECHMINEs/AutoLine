@@ -19,10 +19,6 @@ const EMPTY = {
   inspector_id: '', shift: '', notes: '',
 };
 
-// Quality row indices (SELECT *): varies — typically:
-// test_id, test_date, line_id, model_id, production_id,
-// cars_tested, cars_passed, cars_failed, defect_percentage, inspector_id, shift, notes
-
 export default function Quality() {
   const [rows,      setRows]      = useState([]);
   const [loading,   setLoading]   = useState(true);
@@ -112,7 +108,7 @@ export default function Quality() {
   };
 
   return (
-    <div className="space-y-5 mt-10">
+    <div className="space-y-5 mt-2">
       {toast && (
         <div className={`toast-shell fixed top-4 right-4 z-50 px-4 py-3 rounded-lg text-sm text-white flex items-center gap-3 ${toast.type === 'error' ? 'bg-[rgba(255,38,38,0.86)]' : 'bg-[rgba(255,38,38,0.86)]'}`}>
           {toast.msg}
@@ -273,7 +269,7 @@ export default function Quality() {
                 {rows.length === 0 ? (
                   <tr><td colSpan={9} className="px-4 py-10 text-center text-neutral-400">No quality tests found.</td></tr>
                 ) : rows.map((r, i) => {
-                  // SELECT * columns: test_id[0], test_date[1], line_id[2], model_id[3],
+                  // Columns: test_id[0], test_date[1], line_name[2], model_name[3],
                   // production_id[4], cars_tested[5], cars_passed[6], cars_failed[7],
                   // defect_percentage[8], inspector_id[9], shift[10], notes[11]
                   const defect = r[8] != null ? Number(r[8]).toFixed(2) : null;
@@ -298,11 +294,7 @@ export default function Quality() {
                         ) : '—'}
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                          r[10] === 'Morning' ? 'bg-panel-2 text-white'
-                          : r[10] === 'Afternoon' ? 'bg-panel-2 text-white'
-                          : 'bg-panel-2 text-white'
-                        }`}>{r[10]}</span>
+                        {r[10] ? <span className="px-2 py-0.5 text-xs font-medium bg-panel-2 text-white">{r[10]}</span> : '—'}
                       </td>
                     </tr>
                   );

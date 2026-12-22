@@ -1,6 +1,37 @@
 import { SAMPLE_DATA } from './sampleData';
 
-const STORAGE_KEY = 'autoline_demo_state_v1';
+// Every method returns the same shape as the Express route it stands in for: rows are arrays
+// in the column order the pages read by position.
+
+const STORAGE_KEY = 'autoline_demo_state_v2';
+
+const isoDay = (offset = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() - offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// The sample rows carry no dates and a flat cost, so they are spread over the last two weeks
+// and priced from the parts list, exactly as backend/init_db.js does.
+function withDates(data) {
+  data.daily_production.forEach((r) => { r.production_date ??= isoDay((r.production_id - 1) % 14); });
+  data.parts_usage.forEach((r) => {
+    r.usage_date ??= isoDay((r.usage_id - 1) % 14);
+    r.unit_price = data.parts.find((p) => p.part_id === r.part_id)?.unit_price ?? r.unit_price;
+    r.total_cost = r.quantity_used * r.unit_price;
+  });
+  data.quality_testing.forEach((r) => {
+    r.test_date ??= isoDay((r.test_id - 1) % 14);
+    r.shift ??= ['Night', 'Morning', 'Afternoon'][r.test_id % 3];
+  });
+  return data;
+}
+
+const nextId = (rows, key) => Math.max(0, ...rows.map((r) => r[key] || 0)) + 1;
+const byNewest = (dateKey, idKey) => (a, b) => b[dateKey].localeCompare(a[dateKey]) || b[idKey] - a[idKey];
+const byName = (key) => (a, b) => a[key].localeCompare(b[key]);
+const lineName = (id) => state.production_lines.find((l) => l.line_id === id)?.line_name ?? `Line ${id}`;
+const modelName = (id) => state.car_models.find((m) => m.model_id === id)?.model_name ?? `Model ${id}`;
 
 function getInitialState() {
   const saved = sessionStorage.getItem(STORAGE_KEY);
@@ -11,7 +42,7 @@ function getInitialState() {
       // fallback
     }
   }
-  return JSON.parse(JSON.stringify(SAMPLE_DATA));
+  return withDates(JSON.parse(JSON.stringify(SAMPLE_DATA)));
 }
 
 let state = getInitialState();
@@ -57,227 +88,167 @@ export const demoAdapter = {
 
   async getTotalProduction() {
     const total = state.daily_production.reduce((acc, row) => acc + (Number(row.quantity_produced) || 0), 0);
-    return { data: { total_production: total || 728 } };
+    return { data: { total_production: total } };
   },
 
   async getTotalCost() {
     const total = state.parts_usage.reduce((acc, row) => acc + (Number(row.total_cost) || 0), 0);
-    return { data: { total_cost: Math.round(total || 48950) } };
+    return { data: { total_cost: Math.round(total) } };
   },
 
   async getDefectRate() {
     const count = state.quality_testing.length || 1;
     const sum = state.quality_testing.reduce((acc, row) => acc + (Number(row.defect_percentage) || 0), 0);
     const avg = (sum / count).toFixed(2);
-    return { data: { defect_rate: parseFloat(avg) || 2.14 } };
+    return { data: { defect_rate: parseFloat(avg) } };
   },
 
   async getProductionTrend() {
-    return {
-      data: {
-        today: 48,
-        yesterday: 42,
-        trend: 14.3,
-        direction: 'UP',
-      },
-    };
+    const unitsOn = (day) => state.daily_production
+      .filter((r) => r.production_date.slice(0, 10) === day)
+      .reduce((sum, r) => sum + (Number(r.quantity_produced) || 0), 0);
+    const today = unitsOn(isoDay(0));
+    const yesterday = unitsOn(isoDay(1));
+    const trend = yesterday ? Math.round(((today - yesterday) / yesterday) * 1000) / 10 : 0;
+    return { data: { today, yesterday, trend, direction: today >= yesterday ? 'UP' : 'DOWN' } };
   },
 
   async getDailyProduction(search = '') {
-    let rows = state.daily_production.map((r) => {
-      const line = state.production_lines.find((l) => l.line_id === r.line_id);
-      const model = state.car_models.find((m) => m.model_id === r.model_id);
-      return [
-        r.production_id,
-        r.production_date ? r.production_date.split('T')[0] : '2026-11-14',
-        line ? line.line_name : `Line ${r.line_id}`,
-        model ? model.model_name : `Model ${r.model_id}`,
-        r.quantity_produced,
-        r.shift || 'Morning',
-      ];
-    });
-    if (search) {
-      const q = search.toLowerCase();
-      rows = rows.filter((r) => r.some((c) => String(c).toLowerCase().includes(q)));
-    }
+    const q = search.toLowerCase();
+    const rows = [...state.daily_production]
+      .sort(byNewest('production_date', 'production_id'))
+      .map((r) => [
+        r.production_id, r.production_date.slice(0, 10), lineName(r.line_id), modelName(r.model_id),
+        r.quantity_produced, r.shift,
+      ])
+      .filter((r) => !q || [r[2], r[3], r[5]].some((c) => String(c ?? '').toLowerCase().includes(q)));
     return { data: rows };
   },
 
   async postDailyProduction(payload) {
-    const newId = (state.daily_production.length ? Math.max(...state.daily_production.map(p => p.production_id || 0)) : 0) + 1;
-    const entry = {
-      production_id: newId,
-      production_date: payload.production_date || new Date().toISOString(),
-      line_id: Number(payload.line_id) || 1,
-      model_id: Number(payload.model_id) || 1,
-      quantity_produced: Number(payload.quantity_produced) || 10,
-      shift: payload.shift || 'Day',
-    };
-    state.daily_production.unshift(entry);
+    const production_id = nextId(state.daily_production, 'production_id');
+    state.daily_production.push({ ...payload, production_id });
     persist();
-    return { data: { message: 'Production record saved', id: newId } };
+    return { data: { message: 'Production record saved', production_id } };
   },
 
   async getParts(search = '') {
-    let rows = state.parts.map((p) => [
-      p.part_id,
-      p.part_name,
-      p.part_code || `P-${p.part_id}`,
-      p.part_category || 'Mechanical',
-      Number(p.unit_price) || 50,
-      Number(p.stock_quantity) || 100,
-      Number(p.min_stock_level) || 20,
-      p.last_updated ? p.last_updated.split('T')[0] : '2026-11-14',
-    ]);
-    if (search) {
-      const q = search.toLowerCase();
-      rows = rows.filter((r) => r.some((c) => String(c).toLowerCase().includes(q)));
-    }
+    const q = search.toLowerCase();
+    const rows = [...state.parts]
+      .filter((p) => !q || p.part_name.toLowerCase().includes(q))
+      .sort(byName('part_name'))
+      .map((p) => [
+        p.part_id, p.part_name, p.part_code, p.part_category, p.unit_price, p.stock_quantity,
+        p.min_stock_level, p.last_updated,
+      ]);
     return { data: rows };
   },
 
   async getPartsSummary() {
-    const totalParts = state.parts.length;
-    const lowStock = state.parts.filter(
-      (p) => (Number(p.stock_quantity) || 0) <= (Number(p.min_stock_level) || 0)
-    ).length;
-    const totalValue = state.parts.reduce(
-      (acc, p) => acc + (Number(p.unit_price) || 0) * (Number(p.stock_quantity) || 0),
-      0
-    );
     return {
       data: {
-        totalParts,
-        lowStock,
-        totalValue: Math.round(totalValue),
+        total_parts: state.parts.length,
+        total_inventory_value: state.parts.reduce((sum, p) => sum + p.unit_price * p.stock_quantity, 0),
+        low_stock_count: state.parts.filter((p) => p.stock_quantity > 0 && p.stock_quantity < p.min_stock_level).length,
+        out_of_stock_count: state.parts.filter((p) => p.stock_quantity === 0).length,
       },
     };
   },
 
   async bulkUpdateParts(updates) {
-    if (Array.isArray(updates)) {
-      updates.forEach((u) => {
-        const part = state.parts.find((p) => p.part_id === Number(u.part_id));
-        if (part) {
-          part.stock_quantity = Number(u.stock_quantity);
-          part.last_updated = new Date().toISOString();
-        }
-      });
-      persist();
-    }
-    return { data: { message: 'Parts updated successfully' } };
+    updates.forEach(({ part_id, type, quantity }) => {
+      const part = state.parts.find((p) => p.part_id === Number(part_id));
+      if (!part) return;
+      const qty = Number(quantity);
+      if (type === 'ADD') part.stock_quantity += qty;
+      else if (type === 'SUBTRACT') part.stock_quantity = Math.max(0, part.stock_quantity - qty);
+      else part.stock_quantity = qty;
+      part.last_updated = new Date().toISOString();
+    });
+    persist();
+    return { data: { message: 'Bulk update successful' } };
   },
 
   async placeOrder(items) {
-    if (Array.isArray(items)) {
-      items.forEach((item) => {
-        const part = state.parts.find((p) => p.part_id === Number(item.part_id));
-        if (part) {
-          part.stock_quantity = (Number(part.stock_quantity) || 0) + (Number(item.quantity) || 0);
-        }
-      });
-      persist();
-    }
-    return { data: { message: 'Order placed successfully', order_id: `ORD-${Date.now()}` } };
+    items.forEach((item) => {
+      const part = state.parts.find((p) => p.part_id === Number(item.part_id));
+      if (!part) return;
+      part.stock_quantity += Number(item.quantity);
+      part.last_updated = new Date().toISOString();
+    });
+    persist();
+    return { data: { total_cost: items.reduce((sum, i) => sum + i.quantity * i.unit_price, 0), items } };
   },
 
   async getPartsUsage() {
-    const rows = state.parts_usage.map((u) => {
-      const part = state.parts.find((p) => p.part_id === u.part_id);
-      const line = state.production_lines.find((l) => l.line_id === u.line_id);
-      return [
-        u.usage_id,
-        u.usage_date ? u.usage_date.split('T')[0] : '2026-11-14',
-        part ? part.part_name : `Part ${u.part_id}`,
-        u.quantity_used,
-        u.total_cost,
-        line ? line.line_name : `Line ${u.line_id}`,
-      ];
-    });
+    const rows = [...state.parts_usage].sort(byNewest('usage_date', 'usage_id')).map((u) => [
+      u.usage_id, u.usage_date.slice(0, 10),
+      state.parts.find((p) => p.part_id === u.part_id)?.part_name ?? `Part ${u.part_id}`,
+      u.quantity_used, u.total_cost, lineName(u.line_id),
+    ]);
     return { data: rows };
   },
 
   async postPartsUsage(payload) {
-    const newId = (state.parts_usage.length ? Math.max(...state.parts_usage.map(p => p.usage_id || 0)) : 0) + 1;
-    const part = state.parts.find((p) => p.part_id === Number(payload.part_id));
-    const unitPrice = part ? Number(part.unit_price) : 50;
-    const qty = Number(payload.quantity_used) || 1;
-    const cost = qty * unitPrice;
-    state.parts_usage.unshift({
-      usage_id: newId,
-      usage_date: payload.usage_date || new Date().toISOString(),
-      part_id: Number(payload.part_id),
-      quantity_used: qty,
-      total_cost: cost,
-      line_id: Number(payload.line_id) || 1,
+    state.parts_usage.push({
+      ...payload,
+      usage_id: nextId(state.parts_usage, 'usage_id'),
+      total_cost: payload.quantity_used * payload.unit_price,
     });
-    if (part) {
-      part.stock_quantity = Math.max(0, (Number(part.stock_quantity) || 0) - qty);
-    }
     persist();
-    return { data: { message: 'Parts usage logged', id: newId } };
+    return { data: { message: 'Parts usage logged' } };
   },
 
   async getQualityTests() {
-    const rows = state.quality_testing.map((q) => {
-      const line = state.production_lines.find((l) => l.line_id === q.line_id);
-      const model = state.car_models.find((m) => m.model_id === q.model_id);
-      return [
-        q.test_id,
-        q.test_date ? q.test_date.split('T')[0] : '2026-11-14',
-        line ? line.line_name : `Line ${q.line_id}`,
-        model ? model.model_name : `Model ${q.model_id}`,
-        q.units_tested,
-        q.units_passed,
-        q.defect_percentage,
-        q.test_status || (q.units_passed >= q.units_tested ? 'PASS' : 'FLAGGED'),
-      ];
-    });
+    const rows = [...state.quality_testing].sort(byNewest('test_date', 'test_id')).map((q) => [
+      q.test_id, q.test_date.slice(0, 10), lineName(q.line_id), modelName(q.model_id), q.production_id,
+      q.cars_tested, q.cars_passed, q.cars_failed, q.defect_percentage, q.inspector_id, q.shift, q.notes,
+    ]);
     return { data: rows };
   },
 
   async postQualityTest(payload) {
-    const newId = (state.quality_testing.length ? Math.max(...state.quality_testing.map(q => q.test_id || 0)) : 0) + 1;
-    const tested = Number(payload.units_tested) || 10;
-    const passed = Number(payload.units_passed) || 9;
-    const defect_pct = (((tested - passed) / tested) * 100).toFixed(2);
-    state.quality_testing.unshift({
-      test_id: newId,
-      test_date: payload.test_date || new Date().toISOString(),
-      line_id: Number(payload.line_id) || 1,
-      model_id: Number(payload.model_id) || 1,
-      units_tested: tested,
-      units_passed: passed,
-      defect_percentage: Number(defect_pct),
-      test_status: passed >= tested ? 'PASS' : 'FLAGGED',
+    const cars_failed = payload.cars_tested - payload.cars_passed;
+    state.quality_testing.push({
+      ...payload,
+      test_id: nextId(state.quality_testing, 'test_id'),
+      cars_failed,
+      defect_percentage: Number(((cars_failed / payload.cars_tested) * 100).toFixed(2)),
     });
     persist();
-    return { data: { message: 'Quality test recorded', id: newId } };
+    return { data: { message: 'Quality test recorded' } };
   },
 
   async getQualitySummary() {
-    const tested = state.quality_testing.reduce((a, b) => a + (Number(b.units_tested) || 0), 0);
-    const passed = state.quality_testing.reduce((a, b) => a + (Number(b.units_passed) || 0), 0);
-    return {
-      data: {
-        totalTests: state.quality_testing.length,
-        totalUnitsTested: tested,
-        totalUnitsPassed: passed,
-        averageDefectRate: (tested ? (((tested - passed) / tested) * 100).toFixed(1) : 2.1),
-      },
+    const summarise = (key, nameOf) => {
+      const groups = new Map();
+      state.quality_testing.forEach((q) => groups.set(q[key], [...(groups.get(q[key]) ?? []), q]));
+      return [...groups].map(([id, tests]) => [
+        nameOf(id),
+        Number((tests.reduce((sum, t) => sum + t.defect_percentage, 0) / tests.length).toFixed(2)),
+        tests.length,
+        tests.reduce((sum, t) => sum + t.cars_failed, 0),
+      ]).sort((a, b) => b[1] - a[1]);
     };
+    return { data: { by_line: summarise('line_id', lineName), by_model: summarise('model_id', modelName) } };
   },
 
   async getDropdownLines() {
-    return { data: state.production_lines.map((l) => [l.line_id, l.line_name]) };
+    return {
+      data: state.production_lines.filter((l) => l.status === 'Active').sort(byName('line_name'))
+        .map((l) => [l.line_id, l.line_name]),
+    };
   },
 
   async getDropdownModels() {
-    return { data: state.car_models.map((m) => [m.model_id, m.model_name]) };
+    return {
+      data: state.car_models.filter((m) => m.is_active === 'Y').sort(byName('model_name'))
+        .map((m) => [m.model_id, m.model_name]),
+    };
   },
 
   async getLines() {
-    return { data: state.production_lines };
+    return { data: state.production_lines.map((l) => [l.line_id, l.line_name, l.line_type, l.status, l.daily_capacity]) };
   },
 
   async postLine(data) {
@@ -295,34 +266,32 @@ export const demoAdapter = {
   },
 
   async getModels(search = '') {
-    let rows = state.car_models;
-    if (search) {
-      const q = search.toLowerCase();
-      rows = rows.filter((m) => (m.model_name || '').toLowerCase().includes(q));
-    }
+    const q = search.toLowerCase();
+    const rows = state.car_models.filter((m) => !q || m.model_name.toLowerCase().includes(q)).sort(byName('model_name'))
+      .map((m) => [m.model_id, m.model_name, m.model_type, m.base_price, m.model_code, m.description, m.is_active]);
     return { data: rows };
   },
 
-  async postModel(data) {
-    const newId = (state.car_models.length ? Math.max(...state.car_models.map(m => m.model_id || 0)) : 0) + 1;
-    state.car_models.push({ model_id: newId, ...data });
+  async postModel({ isactive, ...data }) {
+    state.car_models.push({ ...data, is_active: isactive, model_id: nextId(state.car_models, 'model_id') });
     persist();
-    return { data: { message: 'Model added', id: newId } };
+    return { data: { message: 'Model added' } };
   },
 
-  async putModel(id, data) {
+  async putModel(id, { isactive, ...data }) {
     const model = state.car_models.find((m) => m.model_id === Number(id));
-    if (model) Object.assign(model, data);
+    if (model) Object.assign(model, data, { is_active: isactive });
     persist();
     return { data: { message: 'Model updated' } };
   },
 
   async getEmployees(search = '') {
-    let rows = state.employees;
-    if (search) {
-      const q = search.toLowerCase();
-      rows = rows.filter((e) => (e.full_name || '').toLowerCase().includes(q) || (e.role || '').toLowerCase().includes(q));
-    }
+    const q = search.toLowerCase();
+    const rows = state.employees.filter((e) => !q || e.employee_name.toLowerCase().includes(q)).sort(byName('employee_name'))
+      .map((e) => [
+        e.employee_id, e.employee_name, e.employee_code, e.designation, e.line_id, e.email, e.phone,
+        e.joining_date, e.is_active,
+      ]);
     return { data: rows };
   },
 
@@ -341,6 +310,6 @@ export const demoAdapter = {
   },
 
   async getDefectCategories() {
-    return { data: state.defect_categories };
+    return { data: state.defect_categories.map((d) => [d.defect_id, d.defect_name, d.defect_severity, d.status]) };
   },
 };

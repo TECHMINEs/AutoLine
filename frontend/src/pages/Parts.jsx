@@ -66,7 +66,7 @@ export default function Parts() {
   };
 
   return (
-    <div className="space-y-5 mt-10">
+    <div className="space-y-5 mt-2">
       <PageHeader title="Parts Inventory" subtitle="Monitor stock levels and parts data" />
 
       {/* Summary Cards */}

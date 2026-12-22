@@ -23,7 +23,7 @@ export const mainNavItems = [
 
 export const settingsNavItem = {
   to: '/settings',
-  label: '⚙️',
+  label: 'Settings',
   icon: Settings,
   permission: 'canAccessSettings',
 };

@@ -36,7 +36,7 @@ export default function Settings() {
   const navigate = useNavigate();
 
   return (
-    <div className="space-y-6 mt-10">
+    <div className="space-y-6 mt-2">
       <PageHeader
         title="Settings"
         subtitle="Manage master data — employees, models, and production lines"

@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const { ensureDatabase } = require('./init_db');
 const { hashPlaintextPasswords } = require('./migrations/hashPlaintextPasswords');
 const { addProfileColumns } = require('./migrations/addProfileColumns');
 
@@ -47,9 +48,10 @@ if (fs.existsSync(distPath)) {
 
 const PORT = process.env.PORT || 8080;
 
-addProfileColumns()
+ensureDatabase()
+  .then(addProfileColumns)
   .then(hashPlaintextPasswords)
-  .catch((err) => console.error('[migrations] Startup migration failed', err))
+  .catch((err) => console.error('[startup] Database setup failed', err))
   .finally(() => {
     app.listen(PORT, () => {
       console.log(`AutoLine API running on port ${PORT}`);

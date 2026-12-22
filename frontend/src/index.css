@@ -294,7 +294,7 @@ body {
 .app-content {
   width: min(1440px, calc(100% - 2rem));
   margin: 0 auto;
-  padding: 6.75rem 0 2rem;
+  padding: 7.75rem 0 2rem;
 }
 
 .page-shell {
@@ -707,7 +707,7 @@ body {
 .hero-shell {
   position: relative;
   overflow: hidden;
-  min-height: 340px;
+  min-height: 220px;
   padding: 2rem;
   background:
     linear-gradient(145deg, rgba(0, 0, 0, 0.84), rgba(15, 0, 0, 0.72)),
@@ -994,7 +994,7 @@ body {
   animation-duration: var(--beam-speed);
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1240px) {
   .navbar-links {
     display: none;
   }
@@ -1279,17 +1279,24 @@ body {
   color: var(--tm-red);
 }
 
+.navbar-links {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
 .nav-pill {
+  padding: 0.68rem clamp(0.4rem, 0.72vw, 0.78rem);
   font-family: var(--tm-font-display);
+  font-size: 0.76rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--tm-body);
 }
 
 .nav-pill::after {
-  left: 0.78rem;
-  right: 0.78rem;
+  left: clamp(0.4rem, 0.72vw, 0.78rem);
+  right: clamp(0.4rem, 0.72vw, 0.78rem);
   bottom: 0.2rem;
   height: 3px;
   background: var(--tm-red);
